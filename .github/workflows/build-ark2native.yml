@@ -1,0 +1,66 @@
+name: Build ark2native
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Tweak.mm"
+      - "Makefile"
+      - "ark2_toolkit_ops.html"
+      - "ark2_native_rpc_ops.js"
+      - ".github/workflows/build-ark2native.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos and iOS SDK
+        run: |
+          set -euo pipefail
+          brew install ldid
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          git clone --depth=1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          mkdir -p "$THEOS/sdks"
+          SDK="$(find "$RUNNER_TEMP/sdks" -maxdepth 1 -type d -name 'iPhoneOS*.sdk' | sort -V | tail -n 1)"
+          if [ -z "$SDK" ]; then echo "No iPhoneOS SDK found"; exit 1; fi
+          cp -R "$SDK" "$THEOS/sdks/"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "Using SDK: $(basename "$SDK")"
+
+      - name: Build ark2native.dylib
+        run: |
+          set -euo pipefail
+          make clean || true
+          make
+          mkdir -p out
+          DYLIB="$(find .theos/_ -name 'ark2native.dylib' -type f 2>/dev/null | head -n 1)"
+          if [ -z "$DYLIB" ]; then
+            DYLIB="$(find .theos -name 'ark2native.dylib' -type f 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$DYLIB" ]; then
+            echo "ark2native.dylib not found in .theos"; exit 1
+          fi
+          if ! otool -l "$DYLIB" | grep -q LC_CODE_SIGNATURE; then
+            ldid -S "$DYLIB"
+          fi
+          otool -l "$DYLIB" | grep -A2 LC_CODE_SIGNATURE || true
+          cp "$DYLIB" out/ark2native.dylib
+          file out/ark2native.dylib
+          ls -lh out/ark2native.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ark2native-build
+          path: |
+            out/ark2native.dylib
+            ark2native_test.html
+            ark2_toolkit_ops.html
+            ark2_native_rpc_ops.js
+            OPS_REPORT.md
+            README.md
+          if-no-files-found: error
