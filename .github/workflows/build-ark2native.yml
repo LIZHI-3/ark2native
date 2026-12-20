@@ -5,9 +5,6 @@ on:
   push:
     paths:
       - "Tweak.mm"
-      - "Makefile"
-      - "ark2_toolkit_ops.html"
-      - "ark2_native_rpc_ops.js"
       - ".github/workflows/build-ark2native.yml"
 
 jobs:
@@ -17,39 +14,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Theos and iOS SDK
+      - name: Build ark2native.dylib with Xcode iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "iPhoneOS SDK: $SDK"
+          mkdir -p out
+          xcrun --sdk iphoneos clang++ \
+            -target arm64-apple-ios13.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -fvisibility=hidden \
+            -std=c++17 \
+            -framework Foundation \
+            -framework JavaScriptCore \
+            -o out/ark2native.dylib \
+            Tweak.mm
+          file out/ark2native.dylib
+          ls -lh out/ark2native.dylib
+          otool -l out/ark2native.dylib | grep -A3 LC_BUILD_VERSION || true
+
+      - name: Ad-hoc sign and verify LC_CODE_SIGNATURE
         run: |
           set -euo pipefail
           brew install ldid
-          export THEOS="$RUNNER_TEMP/theos"
-          git clone --recursive https://github.com/theos/theos.git "$THEOS"
-          git clone --depth=1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
-          mkdir -p "$THEOS/sdks"
-          SDK="$(find "$RUNNER_TEMP/sdks" -maxdepth 1 -type d -name 'iPhoneOS*.sdk' | sort -V | tail -n 1)"
-          if [ -z "$SDK" ]; then echo "No iPhoneOS SDK found"; exit 1; fi
-          cp -R "$SDK" "$THEOS/sdks/"
-          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          echo "Using SDK: $(basename "$SDK")"
-
-      - name: Build ark2native.dylib
-        run: |
-          set -euo pipefail
-          make clean || true
-          make
-          mkdir -p out
-          DYLIB="$(find .theos/_ -name 'ark2native.dylib' -type f 2>/dev/null | head -n 1)"
-          if [ -z "$DYLIB" ]; then
-            DYLIB="$(find .theos -name 'ark2native.dylib' -type f 2>/dev/null | head -n 1)"
+          if ! otool -l out/ark2native.dylib | grep -q LC_CODE_SIGNATURE; then
+            ldid -S out/ark2native.dylib
           fi
-          if [ -z "$DYLIB" ]; then
-            echo "ark2native.dylib not found in .theos"; exit 1
+          if ! otool -l out/ark2native.dylib | grep -q LC_CODE_SIGNATURE; then
+            xcrun codesign --force --sign - out/ark2native.dylib
           fi
-          if ! otool -l "$DYLIB" | grep -q LC_CODE_SIGNATURE; then
-            ldid -S "$DYLIB"
-          fi
-          otool -l "$DYLIB" | grep -A2 LC_CODE_SIGNATURE || true
-          cp "$DYLIB" out/ark2native.dylib
-          file out/ark2native.dylib
+          otool -l out/ark2native.dylib | grep -A2 LC_CODE_SIGNATURE
           ls -lh out/ark2native.dylib
 
       - name: Upload artifact
