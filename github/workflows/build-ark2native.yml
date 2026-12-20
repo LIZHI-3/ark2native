@@ -1,0 +1,54 @@
+name: Build ark2native
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Tweak.mm"
+      - ".github/workflows/build-ark2native.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ark2native.dylib with Xcode iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "iPhoneOS SDK: $SDK"
+          mkdir -p out
+          xcrun --sdk iphoneos clang++ \
+            -target arm64-apple-ios13.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -fvisibility=hidden \
+            -std=c++17 \
+            -framework Foundation \
+            -framework JavaScriptCore \
+            -o out/ark2native.dylib \
+            Tweak.mm
+          file out/ark2native.dylib
+          ls -lh out/ark2native.dylib
+          otool -l out/ark2native.dylib | grep -A3 LC_BUILD_VERSION || true
+
+      - name: Ad-hoc sign with Apple codesign and verify signature
+        run: |
+          set -euo pipefail
+          xcrun codesign --force --sign - --timestamp=none out/ark2native.dylib
+          otool -l out/ark2native.dylib | grep -A2 LC_CODE_SIGNATURE
+          xcrun codesign -dv out/ark2native.dylib 2>&1 || true
+          ls -lh out/ark2native.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ark2native-build
+          path: |
+            out/ark2native.dylib
+            ark2_toolkit_ops.html
+            README.md
+          if-no-files-found: error
