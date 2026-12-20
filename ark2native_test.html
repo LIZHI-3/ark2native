@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ARK2 Native Plugin Test</title>
+<style>
+  html,body{margin:0;background:#111;color:#ddd;font:14px -apple-system,Arial,sans-serif}
+  .wrap{padding:12px}.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
+  button{background:#242a45;color:#e6e9ff;border:1px solid #44518f;border-radius:8px;padding:10px 14px;font-size:15px}
+  input{background:#1b1f31;color:#fff;border:1px solid #44518f;border-radius:7px;padding:8px;width:128px}
+  #log{white-space:pre-wrap;background:#0a0b10;border:1px solid #333;border-radius:8px;padding:10px;min-height:160px;color:#9fe3a0;word-break:break-all}
+  .hint{color:#aab;font-size:12px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h3>ARK2 原生插件测试（ark2native.dylib）</h3>
+  <div class="hint">把 ark2native.dylib 放到游戏 .app 目录，然后用 H5GG 加载本页。不需要 h5frida / Frida gadget。</div>
+  <div class="row"><input id="dylibPath" value="ark2native.dylib" style="width:380px"><button id="load">加载/重载插件</button></div>
+  <div class="row"><button id="ping">测试模块/版本</button><button id="suicide">一键自杀（ServerSuicide）</button></div>
+  <div class="row">
+    <input id="x" placeholder="X">
+    <input id="y" placeholder="Y">
+    <input id="z" placeholder="Z">
+    <button id="tp">传送（SPI）</button>
+  </div>
+  <div class="row"><input id="cmd" placeholder="控制台命令，如 AddExperience 500" style="width:330px"><button id="run">执行命令</button></div>
+  <div id="log">等待插件...</div>
+</div>
+<script>
+(function () {
+  var Ark2Native = null, out = document.getElementById('log');
+  function log(s) { out.textContent += "\n" + s; }
+  function loadPlugin() {
+    try {
+      h5gg.require(7.8);
+      var p = document.getElementById('dylibPath').value;
+      Ark2Native = h5gg.loadPlugin("Ark2Native", p);
+      if (!Ark2Native) { log("Ark2Native 加载失败：" + p); return; }
+      log("插件已加载 (" + p + ")；ping=" + Ark2Native.ping());
+    } catch (e) { log("ERR: " + e); }
+  }
+  document.getElementById('load').onclick = loadPlugin;
+  loadPlugin();
+  document.getElementById('ping').onclick = function () {
+    if (!Ark2Native) return log("插件未加载");
+    log(Ark2Native.ping());
+  };
+  document.getElementById('suicide').onclick = function () {
+    if (!Ark2Native) return log("插件未加载");
+    log(Ark2Native.suicide());
+  };
+  document.getElementById('tp').onclick = function () {
+    if (!Ark2Native) return log("插件未加载");
+    var x = Number(document.getElementById('x').value), y = Number(document.getElementById('y').value), z = Number(document.getElementById('z').value);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return log("坐标无效");
+    log(Ark2Native.teleport(x, y, z));
+  };
+  document.getElementById('run').onclick = function () {
+    if (!Ark2Native) return log("插件未加载");
+    var c = document.getElementById('cmd').value;
+    if (!c) return log("命令为空");
+    log(Ark2Native.consoleCommand(c));
+  };
+})();
+</script>
+</body>
+</html>
